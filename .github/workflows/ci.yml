@@ -289,8 +289,8 @@ jobs:
 
   # En cada rama, tests de mutación con Stryker.NET: mide si los tests detectan fallos metidos
   # a propósito. Un mutante que sobrevive es un test que falta. La puntuación sale en el resumen.
-  # Umbral (Sebastián, 11/12): el de mutacion-umbral.txt. Empieza en la nota de hoy redondeada hacia
-  # abajo (la del proyecto más bajo) y sólo puede subir. El fichero está fuera de .github para que un
+  # Umbral (Sebastián, 11/12): el de mutacion-umbral.txt. Empieza en la nota de hoy (la del proyecto más
+  # bajo) menos 2 puntos, redondeada hacia abajo y nunca por debajo de 80, y sólo puede subir. El fichero está fuera de .github para que un
   # PR que lo sube se fusione solo; la comprobación de que no baja está aquí, y esto sólo lo fusiona Sebastián.
   mutation:
     if: github.ref != 'refs/heads/master'
@@ -310,6 +310,7 @@ jobs:
         run: |
           bash .github/scripts/test-check-mutacion.sh
           bash .github/scripts/test-check-umbral-mutacion.sh
+          bash .github/scripts/test-check-proyectos-mutacion-unico.sh
 
       - name: Umbral de mutación (no baja respecto a master)
         id: umbral
@@ -322,16 +323,17 @@ jobs:
         run: dotnet tool install -g dotnet-stryker --version 5.1.0
 
       # Las tres librerías se prueban desde el mismo proyecto de tests: se muta cada una con él.
-      # Sin ninguna librería que mutar, falla.
+      # check-proyectos-mutacion-unico.sh falla si una librería del repo no está referenciada por ese proyecto
+      # (Stryker no la mutaría) y no está en .github/mutacion-sin-tests.txt, o si no hay ninguna.
       - name: Mutación
         working-directory: Kitpymes.Core.Logger.Serilog.Tests
         env:
           UMBRAL: ${{ steps.umbral.outputs.valor }}
         run: |
           mkdir -p ../mutacion
+          proyectos=$(bash ../.github/scripts/check-proyectos-mutacion-unico.sh .. Kitpymes.Core.Logger.Serilog.Tests/Kitpymes.Core.Logger.Serilog.Tests.csproj)
           n=0
-          for p in $(cd .. && git ls-files 'Kitpymes.*.csproj' | grep -v Tests); do
-            src=$(basename "$p" .csproj)
+          for src in $proyectos; do
             dotnet stryker --project "$src.csproj" --test-project Kitpymes.Core.Logger.Serilog.Tests.csproj --reporter markdown --reporter json --reporter progress --break-at "$UMBRAL" --output "../mutacion/$src" || exit 1
             n=$((n + 1))
           done
